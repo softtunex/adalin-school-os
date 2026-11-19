@@ -122,16 +122,34 @@ export async function billingOverview(db: DB, access: Access) {
   });
 }
 
+/** Puts a school in read-only mode for a bill past its grace period and tells the owners. Safe to call twice. */
+async function lockForUnpaidBill(db: DB, school: School, b: typeof platformInvoices.$inferSelect, now = new Date()) {
+  const locked = await db.update(schools).set({ status: "read_only", readOnlySince: now }).where(and(eq(schools.id, school.id), eq(schools.status, "active"))).returning({ id: schools.id });
+  school.status = "read_only";
+  if (!locked.length) return;
+  await tellOwners(db, school, {
+    title: "Your school is now read-only",
+    body: `Bill ${b.number} is more than ${GRACE_DAYS} days overdue. Pay it to carry on as normal.`,
+    ref: `read-only:${b.id}`,
+    email: `Adalin SchoolHub bill ${b.number} for ${b.period} is more than ${GRACE_DAYS} days overdue, so ${school.name} is now read-only. Staff can still view everything and parents can still pay fees, but changes are paused until the bill is paid. Nothing has been deleted.`,
+  });
+}
+
 /** For the banner across the app: read-only, a bill overdue, or a trial ending soon. */
 export async function billingNotice(db: DB, schoolId: string) {
   const [school] = await db.select().from(schools).where(eq(schools.id, schoolId));
   if (!school) return null;
   if (school.status === "read_only") return { tone: "danger" as const, text: "Your school is read-only until the overdue Adalin SchoolHub bill is paid. Everyone can still view everything." };
   const today = lagosToday();
-  const [overdue] = await withTenant(db, schoolId, (tx) => tx.select({ dueOn: platformInvoices.dueOn }).from(platformInvoices).where(and(eq(platformInvoices.status, "open"), sql`${platformInvoices.dueOn} < ${today}`)).orderBy(asc(platformInvoices.dueOn)).limit(1));
+  const [overdue] = await withTenant(db, schoolId, (tx) => tx.select().from(platformInvoices).where(and(eq(platformInvoices.status, "open"), sql`${platformInvoices.dueOn} < ${today}`)).orderBy(asc(platformInvoices.dueOn)).limit(1));
   if (overdue) {
     const lockOn = addDays(overdue.dueOn, GRACE_DAYS);
-    return { tone: "warning" as const, text: `A Adalin SchoolHub bill is overdue. Pay by ${new Date(`${lockOn}T12:00:00Z`).toLocaleDateString("en-NG", { day: "numeric", month: "long", timeZone: "UTC" })} to avoid read-only mode.` };
+    // Past the grace period: lock now rather than wait for the nightly billing run.
+    if (lockOn < today && school.status === "active") {
+      await lockForUnpaidBill(db, school, overdue);
+      return { tone: "danger" as const, text: "Your school is read-only until the overdue Adalin SchoolHub bill is paid. Everyone can still view everything." };
+    }
+    return { tone: "warning" as const, text: `An Adalin SchoolHub bill is overdue. Pay by ${new Date(`${lockOn}T12:00:00Z`).toLocaleDateString("en-NG", { day: "numeric", month: "long", timeZone: "UTC" })} to avoid read-only mode.` };
   }
   if (school.trialEndsAt) {
     const days = Math.ceil((school.trialEndsAt.getTime() - Date.now()) / 86_400_000);
@@ -412,14 +430,7 @@ export async function runBilling(db: DB, now = new Date()) {
         report.reminders++;
       }
       if (late > GRACE_DAYS && school.status === "active") {
-        await db.update(schools).set({ status: "read_only", readOnlySince: now }).where(eq(schools.id, school.id));
-        school.status = "read_only";
-        await tellOwners(db, school, {
-          title: "Your school is now read-only",
-          body: `Bill ${b.number} is more than ${GRACE_DAYS} days overdue. Pay it to carry on as normal.`,
-          ref: `read-only:${b.id}`,
-          email: `Adalin SchoolHub bill ${b.number} for ${b.period} is more than ${GRACE_DAYS} days overdue, so ${school.name} is now read-only. Staff can still view everything and parents can still pay fees, but changes are paused until the bill is paid. Nothing has been deleted.`,
-        });
+        await lockForUnpaidBill(db, school, b, now);
         report.readOnly++;
       }
     }
