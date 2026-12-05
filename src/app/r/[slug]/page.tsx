@@ -19,7 +19,8 @@ export default async function ResultCheckPage({ params, searchParams }: { params
   const { e } = await searchParams;
   const error = e ? (CHECK_ERRORS[e] ?? CHECK_ERRORS.generic) : null;
   const school = await getSchoolBySlug(getDb(), slug);
-  if (!school) notFound();
+  // Schools Adalin hasn't verified get no public pages.
+  if (!school || school.verification !== "verified") notFound();
 
   return (
     <div className="flex min-h-dvh flex-col items-center bg-paper px-4 py-10">

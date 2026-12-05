@@ -103,7 +103,7 @@ export async function saveAdmissionSettings(db: DB, access: Access, input: z.inf
 /** Everything the public application page needs, or null for an unknown school. */
 export async function getApplyPage(db: DB, slug: string) {
   const [row] = await db.select({ school: schools, plan: plans }).from(schools).innerJoin(plans, eq(plans.key, schools.planKey)).where(eq(schools.slug, slug));
-  if (!row || row.school.status === "suspended") return null;
+  if (!row || row.school.status === "suspended" || row.school.verification !== "verified") return null;
   const { school } = row;
   const plan = { ...row.plan, features: featuresOf(row.plan.features, row.school) };
   const settings = school.admissionSettings;

@@ -16,8 +16,10 @@ const STATUS: Record<string, [string, Tone]> = {
   suspended: ["Suspended", "danger"],
 };
 
-export function SchoolStatus({ status, trialEndsAt }: { status: string; trialEndsAt?: Date | null }) {
-  const [label, tone] = STATUS[status] ?? [status, "neutral"];
+const VERIFICATION: Record<string, [string, Tone]> = { pending: ["Waiting to verify", "warning"], rejected: ["Rejected", "danger"] };
+
+export function SchoolStatus({ status, trialEndsAt, verification = "verified" }: { status: string; trialEndsAt?: Date | null; verification?: string }) {
+  const [label, tone] = VERIFICATION[verification] ?? STATUS[status] ?? [status, "neutral"];
   return (
     <span className="flex flex-wrap gap-1.5">
       <Badge tone={tone} dot>

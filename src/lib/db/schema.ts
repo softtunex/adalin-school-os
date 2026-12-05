@@ -23,6 +23,19 @@ const schoolId = () => uuid("school_id").notNull().references(() => schools.id, 
 /** Money is stored in kobo as a bigint, read back as a JS number (safe to ₦90 trillion). */
 const kobo = (name: string) => bigint(name, { mode: "number" });
 
+/** Details a proprietor gives at sign-up, used by the Adalin team to verify the school. */
+export type SignupInfo = {
+  /** The sign-up person's role at the school, e.g. "Proprietor". */
+  role?: string;
+  /** Phone (normalised, e.g. +2348012345678) the team calls or WhatsApps. */
+  phone?: string;
+  /** Rough number of students, as a range label. */
+  students?: string;
+  heardFrom?: string;
+  /** Why the school was rejected, shown to the owner. */
+  rejectReason?: string;
+};
+
 export type FeeSettings = {
   /** Parents with an unpaid balance can't check that term's result online. */
   withholdResults?: boolean;
@@ -305,6 +318,18 @@ export const schools = pgTable(
     adminBlocks: jsonb("admin_blocks").$type<string[]>().notNull().default([]),
     /** Adalin's private notes on the school (deals, contacts, history). Never shown to the school. */
     adminNote: text("admin_note"),
+    /**
+     * Schools from the public sign-up start "pending": the owner sees a waiting screen until the Adalin
+     * team has called them and verified the school in the admin console. Everything else is verified.
+     */
+    verification: text("verification", { enum: ["pending", "verified", "rejected"] })
+      .notNull()
+      .default("verified"),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    /** Name of the Adalin team member who verified or rejected the school. */
+    verifiedBy: text("verified_by"),
+    /** What the owner told us at sign-up, so the team can call and check. */
+    signupInfo: jsonb("signup_info").$type<SignupInfo>().notNull().default({}),
     onboarding: jsonb("onboarding").$type<Record<string, boolean>>().notNull().default({}),
     admissionPrefix: text("admission_prefix"),
     nextAdmissionSeq: integer("next_admission_seq").notNull().default(1),
@@ -339,7 +364,7 @@ export const schools = pgTable(
     nextApplicantSeq: integer("next_applicant_seq").notNull().default(1),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("schools_slug_uq").on(t.slug), uniqueIndex("schools_custom_domain_uq").on(sql`lower(${t.customDomain})`)],
+  (t) => [uniqueIndex("schools_slug_uq").on(t.slug), uniqueIndex("schools_custom_domain_uq").on(sql`lower(${t.customDomain})`), index("schools_verification_idx").on(t.verification, t.createdAt)],
 );
 
 // ---------- Tenant tables (row-level security on school_id) ----------

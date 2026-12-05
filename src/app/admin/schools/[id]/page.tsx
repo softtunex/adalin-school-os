@@ -9,7 +9,7 @@ import { formatNaira } from "@/lib/money";
 import { FEATURES, type FeatureKey } from "@/lib/plans/catalog";
 import { lagosToday } from "@/lib/services/attendance";
 import { schoolDetail } from "@/lib/services/platform";
-import { BillActions, ConfirmDomain, ExtendTrial, FeatureOverrides, ManualBill, NoteForm, OpenAsSupport, PlanControl, StatusControl } from "../../admin-client";
+import { BillActions, ConfirmDomain, ExtendTrial, FeatureOverrides, ManualBill, NoteForm, OpenAsSupport, PlanControl, RejectButton, StatusControl, VerifyButton } from "../../admin-client";
 import { BillStatus, KIND_LABEL, SchoolStatus, when, whenTime } from "../../shared";
 
 export const metadata = { title: "School" };
@@ -65,14 +65,34 @@ export default async function AdminSchool({ params }: { params: Promise<{ id: st
                 <PlanControl schoolId={school.id} current={school.planKey} plans={d.plans.map((p) => ({ key: p.key, name: p.name }))} />
                 {school.trialEndsAt ? <ExtendTrial schoolId={school.id} /> : null}
                 <StatusControl schoolId={school.id} current={school.status} />
+                {school.verification !== "verified" ? <VerifyButton schoolId={school.id} schoolName={school.name} /> : null}
+                {school.verification === "pending" ? <RejectButton schoolId={school.id} schoolName={school.name} /> : null}
               </>
             }
           >
             <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2.5 fs-14.5">
               <dt className="text-muted">Status</dt>
               <dd>
-                <SchoolStatus status={school.status} trialEndsAt={school.trialEndsAt} />
+                <SchoolStatus status={school.status} trialEndsAt={school.trialEndsAt} verification={school.verification} />
               </dd>
+              <dt className="text-muted">Verified</dt>
+              <dd className="text-ink">
+                {school.verification === "pending"
+                  ? "Not yet. Call the school, then verify it."
+                  : school.verifiedAt
+                    ? `${school.verification === "rejected" ? "Rejected" : "Verified"} ${when(school.verifiedAt)}${school.verifiedBy ? ` by ${school.verifiedBy}` : ""}${school.signupInfo.rejectReason ? ` (${school.signupInfo.rejectReason})` : ""}`
+                    : "Before sign-up checks began"}
+              </dd>
+              {school.signupInfo.role || school.signupInfo.students || school.signupInfo.heardFrom ? (
+                <>
+                  <dt className="text-muted">At sign-up</dt>
+                  <dd className="text-ink">
+                    {[school.signupInfo.role && `Signed up as ${school.signupInfo.role}`, school.signupInfo.students && `${school.signupInfo.students} students`, school.signupInfo.heardFrom && `heard from ${school.signupInfo.heardFrom}`]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </dd>
+                </>
+              ) : null}
               <dt className="text-muted">Joined</dt>
               <dd className="text-ink">{when(school.createdAt)}</dd>
               <dt className="text-muted">Contact</dt>

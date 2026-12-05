@@ -58,6 +58,7 @@ export async function platformOverview(db: DB) {
         suspended: sql<number>`count(*) filter (where ${schools.status} = 'suspended')`.mapWith(Number),
         paidPlans: sql<number>`count(*) filter (where ${schools.planKey} not in ('free'))`.mapWith(Number),
         newThisMonth: sql<number>`count(*) filter (where ${schools.createdAt} >= date_trunc('month', now()))`.mapWith(Number),
+        toVerify: sql<number>`count(*) filter (where ${schools.verification} = 'pending')`.mapWith(Number),
       })
       .from(schools),
     db
@@ -79,7 +80,7 @@ export async function platformOverview(db: DB) {
       .limit(10),
     db.select({ n: count() }).from(schoolAddons).where(and(eq(schoolAddons.status, "active"), isNull(schoolAddons.deliveredAt), inArray(schoolAddons.key, ["setup_remote", "setup_onsite", "pin_cards"]))),
   ]);
-  return { counts, money, students: students_.n, trials, recent, overdue, toDeliver: toDeliver[0].n };
+  return { counts, money, students: students_.n, trials, recent, overdue, toDeliver: toDeliver[0].n, toVerify: counts.toVerify };
 }
 
 // ---------- Schools ----------
@@ -90,6 +91,7 @@ export async function listSchools(db: DB, filter: { q?: string; plan?: string; s
   if (filter.plan) where.push(eq(schools.planKey, filter.plan));
   if (filter.status === "trial") where.push(sql`${schools.trialEndsAt} is not null`);
   else if (filter.status === "owing") where.push(sql`${owedSql} > 0`);
+  else if (filter.status === "unverified") where.push(sql`${schools.verification} <> 'verified'`);
   else if (filter.status) where.push(sql`${schools.status} = ${filter.status}`);
   const page = Math.max(1, filter.page ?? 1);
   const base = db

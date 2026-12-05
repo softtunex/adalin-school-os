@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { signUpSchool } from "./new-school";
 
 const run = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 
@@ -9,16 +10,7 @@ test("an owner sets up classes, adds and imports students, and manages a profile
   test.skip(isMobile, "desktop journey; phone layout is covered separately");
   test.setTimeout(180_000);
 
-  await page.goto("/signup");
-  await page.getByLabel("School name").fill(`Unity Model School ${run}`);
-  await page.getByLabel("Your full name").fill("Mrs Bisi Akande");
-  await page.getByLabel("Email").fill(`bisi${run}@e2e.test`);
-  await page.getByLabel("Password", { exact: true }).fill("UnitySchool1");
-  await page.getByLabel("Confirm password").fill("UnitySchool1");
-  await page.getByRole("checkbox", { name: /accepts the terms/ }).check();
-  await page.getByRole("button", { name: "Create school" }).click();
-  await expect(page).toHaveURL(/welcome=1/, { timeout: 45_000 });
-  const slug = new URL(page.url()).pathname.split("/")[2];
+  const slug = await signUpSchool(page, { schoolName: `Unity Model School ${run}`, name: "Mrs Bisi Akande", email: `bisi${run}@e2e.test`, password: "UnitySchool1" });
 
   // One-click setup.
   await page.goto(`/s/${slug}/academics`);

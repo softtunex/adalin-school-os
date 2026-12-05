@@ -28,6 +28,19 @@ export default async function AdminOverview() {
             caption={`${o.counts.readOnly} read-only · ${o.counts.suspended} suspended`}
           />
         </StatGrid>
+        {o.toVerify ? (
+          <Card className="flex flex-wrap items-center justify-between gap-3 border-warning/40 p-4">
+            <p className="fs-15 text-body">
+              <span className="font-semibold text-ink">
+                {o.toVerify} new {o.toVerify === 1 ? "school is" : "schools are"} waiting to be verified.
+              </span>{" "}
+              Call them so they can start.
+            </p>
+            <Link href="/admin/verify" className="fs-14.5 font-semibold text-brand hover:underline">
+              Verify schools
+            </Link>
+          </Card>
+        ) : null}
         {o.toDeliver ? (
           <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
             <p className="fs-15 text-body">

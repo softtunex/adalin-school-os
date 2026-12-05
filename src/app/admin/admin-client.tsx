@@ -15,11 +15,13 @@ import {
   manualBillAction,
   markPaidAction,
   openAsSupportAction,
+  rejectSchoolAction,
   saveNoteAction,
   setFeaturesAction,
   setPlanAction,
   setStatusAction,
   updatePlanAction,
+  verifySchoolAction,
   voidBillAction,
 } from "./actions";
 
@@ -187,6 +189,33 @@ export function StatusControl({ schoolId, current }: { schoolId: string; current
       <Field label="Why" htmlFor="ad-why" hint="Goes in the activity log.">
         <Input id="ad-why" value={reason} onChange={(e) => setReason(e.target.value)} required minLength={3} />
       </Field>
+    </ActionModal>
+  );
+}
+
+/** Verify a school after calling it: opens its dashboard and emails the owner. */
+export function VerifyButton({ schoolId, schoolName }: { schoolId: string; schoolName: string }) {
+  const [note, setNote] = useState("");
+  return (
+    <ActionModal label="Verify" variant="primary" title={`Verify ${schoolName}`} confirm="Verify school" onSubmit={() => verifySchoolAction(schoolId, note)}>
+      <p className="fs-14.5 text-body">Only verify a school you have spoken to. Its dashboard opens straight away and the owner gets an email.</p>
+      <Field label="Note (optional)" htmlFor={`vf-note-${schoolId}`} hint="Goes in the activity log, e.g. who you spoke to.">
+        <Input id={`vf-note-${schoolId}`} value={note} onChange={(e) => setNote(e.target.value)} />
+      </Field>
+    </ActionModal>
+  );
+}
+
+/** Reject a sign-up that isn't a real school. The record stays, so it can be verified later. */
+export function RejectButton({ schoolId, schoolName }: { schoolId: string; schoolName: string }) {
+  const [reason, setReason] = useState("We couldn't confirm the school's details.");
+  const [notify, setNotify] = useState(true);
+  return (
+    <ActionModal label="Reject" variant="ghost" title={`Reject ${schoolName}`} confirm="Reject" danger onSubmit={() => rejectSchoolAction(schoolId, reason, notify)}>
+      <Field label="Reason the school will see" htmlFor={`rj-why-${schoolId}`}>
+        <Input id={`rj-why-${schoolId}`} value={reason} onChange={(e) => setReason(e.target.value)} required minLength={3} />
+      </Field>
+      <Checkbox id={`rj-notify-${schoolId}`} label="Email the owner" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
     </ActionModal>
   );
 }

@@ -3,14 +3,54 @@ import { RESET_TTL_MINUTES, SESSION_TTL_DAYS } from "../config";
 import { TERMS_VERSION } from "../legal";
 import { burnPasswordCheck, hashPassword, hashToken, newToken, verifyPassword } from "../auth/crypto";
 import type { DB, Tx } from "../db/client";
-import { loginAttempts, membershipRoles, memberships, passwordResets, schools, sessions, users } from "../db/schema";
+import { loginAttempts, membershipRoles, memberships, passwordResets, roles, schools, sessions, users, type SignupInfo } from "../db/schema";
 import { AppError } from "../errors";
 import { recordAudit } from "./audit";
 import { TRIAL_DAYS } from "./billing";
 import { EXTRA_SCHOOL_AFTER_TRIAL, limitMessage, newSchoolTerms } from "./school-limits";
 import { provisionSystemRoles, uniqueSlug } from "./schools";
 
-export type RegisterInput = { name: string; email: string; password: string; schoolName: string };
+export type RegisterInput = {
+  name: string;
+  email: string;
+  password: string;
+  schoolName: string;
+  /**
+   * Set by the public sign-up form: the school waits for the Adalin team to verify it, and these
+   * details tell the team who to call. Left out (seeds, tests), the school is verified at once.
+   */
+  verify?: { phone: string; city: string; state: string; signupInfo: SignupInfo };
+};
+
+/** Sign-ups allowed from one network address per hour, so a script can't fill the platform with fake schools. */
+export const SIGNUPS_PER_IP_PER_HOUR = 5;
+
+/** True when this address has already created too many schools in the last hour. Records the attempt otherwise. */
+export async function signupRateLimited(db: DB, ip: string | null) {
+  // The live site always sees a real address; this machine's own address only happens in development and tests.
+  if (!ip || ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1") return false;
+  const key = `signup:${ip}`;
+  const since = new Date(Date.now() - 60 * 60_000);
+  const [row] = await db
+    .select({ n: count() })
+    .from(loginAttempts)
+    .where(and(eq(loginAttempts.key, key), gt(loginAttempts.createdAt, since)));
+  if ((row?.n ?? 0) >= SIGNUPS_PER_IP_PER_HOUR) return true;
+  await db.insert(loginAttempts).values({ key, succeeded: true });
+  return false;
+}
+
+/** Whether the user owns at least one school Adalin has verified (their extra schools then skip the check). */
+async function ownsVerifiedSchool(db: DB | Tx, userId: string) {
+  const [row] = await db
+    .select({ n: count() })
+    .from(memberships)
+    .innerJoin(schools, eq(schools.id, memberships.schoolId))
+    .innerJoin(membershipRoles, eq(membershipRoles.membershipId, memberships.id))
+    .innerJoin(roles, eq(roles.id, membershipRoles.roleId))
+    .where(and(eq(memberships.userId, userId), eq(roles.key, "owner"), eq(schools.verification, "verified"), isNull(memberships.supportUntil)));
+  return (row?.n ?? 0) > 0;
+}
 
 export async function findUserByEmail(db: DB, email: string) {
   const [user] = await db
@@ -30,16 +70,22 @@ export async function registerSchoolOwner(db: DB, input: RegisterInput) {
 
   return db.transaction(async (tx) => {
     const [user] = await tx.insert(users).values({ name: input.name, email: input.email, passwordHash }).returning();
-    const school = await createSchoolForUser(tx, user, input.schoolName);
+    const v = input.verify;
+    const school = await createSchoolForUser(
+      tx,
+      user,
+      input.schoolName,
+      v ? { verification: "pending", phone: v.phone, city: v.city, state: v.state, email: input.email, signupInfo: v.signupInfo } : {},
+    );
     return { user, school };
   });
 }
 
 /** Creates a school on the Free plan with the given user as its Proprietor. */
-export async function createSchoolForUser(tx: Tx, user: { id: string; name: string }, schoolName: string) {
+export async function createSchoolForUser(tx: Tx, user: { id: string; name: string }, schoolName: string, extra: Partial<typeof schools.$inferInsert> = {}) {
   const slug = await uniqueSlug(tx, schoolName);
   // Creating a school means accepting the terms for it (the sign-up forms require the box).
-  const [school] = await tx.insert(schools).values({ name: schoolName, slug, planKey: "free", termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION, termsAcceptedBy: user.id }).returning();
+  const [school] = await tx.insert(schools).values({ ...extra, name: schoolName, slug, planKey: "free", termsAcceptedAt: new Date(), termsVersion: TERMS_VERSION, termsAcceptedBy: user.id }).returning();
   const schoolRoles = await provisionSystemRoles(tx, school.id);
   const ownerRole = schoolRoles.find((r) => r.key === "owner")!;
   const [membership] = await tx
@@ -65,7 +111,9 @@ export async function addSchool(db: DB, user: { id: string; name: string }, scho
   const terms = await newSchoolTerms(db, user.id);
   if (terms.atLimit) throw new AppError(limitMessage(), "limit");
   return db.transaction(async (tx) => {
-    const school = await createSchoolForUser(tx, user, schoolName);
+    // Someone whose own school is still waiting for verification can't skip the check with a second school.
+    const verified = await ownsVerifiedSchool(tx, user.id);
+    const school = await createSchoolForUser(tx, user, schoolName, verified ? {} : { verification: "pending" });
     if (!terms.freeSchool) return school;
     const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 86_400_000);
     const [onTrial] = await tx

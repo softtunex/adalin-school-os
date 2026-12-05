@@ -33,6 +33,7 @@ export default async function AdminSchools({ searchParams }: { searchParams: Pro
                 label="Status"
                 param="status"
                 options={[
+                  { value: "unverified", label: "Not verified" },
                   { value: "active", label: "Active" },
                   { value: "trial", label: "On trial" },
                   { value: "owing", label: "Owing" },
@@ -78,7 +79,7 @@ export default async function AdminSchools({ searchParams }: { searchParams: Pro
                       {school.pendingPlanKey ? <span className="block fs-12.5 text-muted">To {school.pendingPlanKey} next term</span> : null}
                     </Td>
                     <Td>
-                      <SchoolStatus status={school.status} trialEndsAt={school.trialEndsAt} />
+                      <SchoolStatus status={school.status} trialEndsAt={school.trialEndsAt} verification={school.verification} />
                     </Td>
                     <Td className="text-right tabular text-body">{students}</Td>
                     <Td className="text-right tabular text-body">{staff}</Td>

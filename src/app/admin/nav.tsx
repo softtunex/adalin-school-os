@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 
 const ITEMS = [
   ["/admin", "Overview"],
+  ["/admin/verify", "To verify"],
   ["/admin/schools", "Schools"],
   ["/admin/bills", "Bills"],
   ["/admin/orders", "Add-on orders"],

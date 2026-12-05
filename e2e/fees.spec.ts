@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { signUpSchool } from "./new-school";
 
 // Runs against the demo school (pnpm db:seed && pnpm db:seed-fees), which is on the Premium plan.
 const DEMO = { email: "director@demo.adalinschoolhub.ng", password: "Demo2026!", slug: "adalin-college" };
@@ -14,16 +15,7 @@ async function login(page: Page) {
 test("a new school on Free sees fees as an upgrade, not an error", async ({ page, isMobile }) => {
   test.skip(isMobile, "desktop journey");
   const run = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
-  await page.goto("/signup");
-  await page.getByLabel("School name").fill(`Little Steps ${run}`);
-  await page.getByLabel("Your full name").fill("Mrs Kemi Ade");
-  await page.getByLabel("Email").fill(`kemi${run}@e2e.test`);
-  await page.getByLabel("Password", { exact: true }).fill("LittleSteps1");
-  await page.getByLabel("Confirm password").fill("LittleSteps1");
-  await page.getByRole("checkbox", { name: /accepts the terms/ }).check();
-  await page.getByRole("button", { name: "Create school" }).click();
-  await expect(page).toHaveURL(/welcome=1/, { timeout: 45_000 });
-  const slug = new URL(page.url()).pathname.split("/")[2];
+  const slug = await signUpSchool(page, { schoolName: `Little Steps ${run}`, name: "Mrs Kemi Ade", email: `kemi${run}@e2e.test`, password: "LittleSteps1" });
   await page.goto(`/s/${slug}/fees`);
   await expect(page.getByText(/is on the Basic plan/)).toBeVisible();
   await expect(page.getByRole("link", { name: "See plans" })).toBeVisible();

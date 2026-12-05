@@ -8,6 +8,7 @@ import { getDb } from "../db/client";
 import { createSession, getSessionByToken, revokeSession } from "../services/accounts";
 import { ssoAllows } from "../services/sso";
 import { can, loadAccess } from "../services/access";
+import { schoolClosed } from "./school-closed";
 import type { Permission } from "../rbac/permissions";
 
 export async function requestMeta() {
@@ -64,6 +65,9 @@ const loadSchoolAccess = cache(async (slug: string) => {
   const method = (await getCurrentSession())?.method ?? "password";
   const allowed = ssoAllows(access.school.ssoSettings, method, { isOwner: access.roles.some((r) => r.key === "owner"), isSupport: Boolean(access.supportUntil), features: access.plan.features });
   if (!allowed && access.isStaff) redirect(`/sso-required/${slug}`);
+  // A school waiting for Adalin to verify it (or rejected, or suspended) shows its staff a waiting
+  // screen instead. Adalin support, let in by the platform, can still look around.
+  if (schoolClosed(access.school) && !access.supportUntil) redirect(`/pending/${slug}`);
   return access;
 });
 

@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireUser } from "@/lib/auth/session";
+import { appUrl, requireUser } from "@/lib/auth/session";
+import { rejectSchool, verifySchool } from "@/lib/services/verification";
 import { getDb } from "@/lib/db/client";
 import { userMessage } from "@/lib/errors";
 import type { FormState } from "@/lib/form-state";
@@ -130,5 +131,19 @@ export async function confirmDomainAction(schoolId: string) {
   return run(async (a) => {
     await confirmSchoolDomain(getDb(), a, schoolId);
     return "Marked live.";
+  });
+}
+
+export async function verifySchoolAction(schoolId: string, note: string) {
+  return run(async (a) => {
+    await verifySchool(getDb(), a, schoolId, note, await appUrl());
+    return "Verified. The school's dashboard is open and the owner has been emailed.";
+  });
+}
+
+export async function rejectSchoolAction(schoolId: string, reason: string, notify: boolean) {
+  return run(async (a) => {
+    await rejectSchool(getDb(), a, schoolId, reason, notify);
+    return "Rejected. The school stays closed.";
   });
 }

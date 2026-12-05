@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { signUpSchool } from "./new-school";
 
 const run = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 
@@ -9,16 +10,7 @@ test("attendance, score entry, publishing and PDF report cards", async ({ page, 
   test.skip(isMobile, "desktop journey");
   test.setTimeout(process.env.CI ? 240_000 : 480_000);
 
-  await page.goto("/signup");
-  await page.getByLabel("School name").fill(`Kings Court School ${run}`);
-  await page.getByLabel("Your full name").fill("Mr Tunde Bakare");
-  await page.getByLabel("Email").fill(`tunde${run}@e2e.test`);
-  await page.getByLabel("Password", { exact: true }).fill("KingsCourt1");
-  await page.getByLabel("Confirm password").fill("KingsCourt1");
-  await page.getByRole("checkbox", { name: /accepts the terms/ }).check();
-  await page.getByRole("button", { name: "Create school" }).click();
-  await expect(page).toHaveURL(/welcome=1/, { timeout: 45_000 });
-  const slug = new URL(page.url()).pathname.split("/")[2];
+  const slug = await signUpSchool(page, { schoolName: `Kings Court School ${run}`, name: "Mr Tunde Bakare", email: `tunde${run}@e2e.test`, password: "KingsCourt1" });
 
   await page.goto(`/s/${slug}/academics`);
   for (const section of ["Nursery", "Primary", "Senior secondary"]) await page.getByText(section, { exact: true }).click();
