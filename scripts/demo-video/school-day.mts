@@ -17,8 +17,10 @@ import { ACCOUNTS, BASE, S } from "./kit";
 
 const OUT = path.join(homedir(), "Downloads", "SchoolHub-School-Day");
 const TMP = path.join(".data", "school-day");
+const NEW = path.join(OUT, "new-features");
 mkdirSync(OUT, { recursive: true });
 mkdirSync(TMP, { recursive: true });
+mkdirSync(NEW, { recursive: true });
 const CUTS = path.join(TMP, "cuts.json");
 const cuts: Record<string, { raw: string; start: number; end: number }> = existsSync(CUTS) ? JSON.parse(readFileSync(CUTS, "utf8")) : {};
 if (process.argv.includes("--convert")) {
@@ -28,7 +30,7 @@ if (process.argv.includes("--convert")) {
 
 type Kind = "phone" | "desktop";
 /** The story time each scene happens at, so on-screen clocks match the script (the browser clock is pinned to it). */
-const AT: Record<string, string> = { "01": "07:24", "02": "08:00", "03": "08:02", "04": "08:30", "05": "10:00", "06": "10:15", "07": "11:40", "08": "12:30", "09": "13:00", "10": "14:00", "11": "14:05", "12": "15:00", "13": "18:00" };
+const AT: Record<string, string> = { "01": "07:24", "02": "08:00", "03": "08:02", "04": "08:30", "05": "10:00", "06": "10:15", "07": "11:40", "08": "12:30", "09": "13:00", "10": "14:00", "11": "14:05", "12": "15:00", "13": "18:00", "15": "10:00", "16": "10:00", "17": "10:00", "18": "10:00", "19": "10:00", "20": "10:00", "21": "10:00", "22": "10:00" };
 let scene = "01";
 const SIZE = { phone: { width: 412, height: 915 }, desktop: { width: 1440, height: 900 } };
 const SCALE = { phone: 3, desktop: 2 };
@@ -323,7 +325,200 @@ const capture: Record<string, () => Promise<void>> = {
       await p.goto("/learn");
     });
   },
+
+  // New features (not part of the day's story): saved to new-features/.
+  "15": async () => {
+    await still("new-features/15-admissions-applicants", "owner", "desktop", async (p) => {
+      await p.goto(`${S}/admissions`);
+    });
+    const { ctx, page: p } = await open("owner", "desktop", false);
+    try {
+      await p.goto(`${S}/admissions`);
+      await settle(p);
+      const links = await p.locator(`main a[href*="/admissions/"]`).evaluateAll((as) => [...new Set(as.map((a) => (a as HTMLAnchorElement).getAttribute("href")!))]);
+      for (const href of links.filter((h) => /admissions\/[0-9a-f-]{36}$/.test(h)).slice(0, 15)) {
+        await p.goto(href);
+        await settle(p, 300);
+        const offer = p.locator(`a[href$="/offer"]`);
+        if (await offer.count()) {
+          await p.screenshot({ path: path.join(NEW, "15-admissions-applicant.png") });
+          await savePdf(p, (await offer.first().getAttribute("href"))!, "15-admission-offer-letter");
+          return;
+        }
+      }
+      throw new Error("no applicant with an offer letter");
+    } finally {
+      await ctx.close();
+    }
+  },
+  "16": async () => {
+    await still("new-features/16-debtors", "bursar", "desktop", async (p) => {
+      await p.goto(`${S}/fees/debtors`);
+    });
+    // Oluwaseun has paid in full, so give his invoice a small charge, then switch the hold on.
+    {
+      const { ctx, page: p } = await open("bursar", "desktop", false);
+      try {
+        await p.goto(`${S}/fees/invoices?q=Oluwaseun%20Lawal`);
+        await settle(p, 300);
+        const inv = await p.locator(`main a[href*="/fees/invoices/"]`).evaluateAll((as) => as.map((a) => a.getAttribute("href")!).find((h) => /invoices\/[0-9a-f-]{36}$/.test(h)));
+        if (!inv) throw new Error("no invoice for Oluwaseun");
+        await p.goto(inv);
+        await settle(p, 300);
+        await p.getByRole("button", { name: "Add charge" }).click();
+        const d = p.getByRole("dialog");
+        await d.getByLabel("Description").fill("Excursion to Badagry");
+        await d.getByLabel("Amount (₦)").fill("5000");
+        await d.getByRole("button", { name: "Add charge" }).click();
+        await d.getByRole("button", { name: "Done" }).click();
+      } finally {
+        await ctx.close();
+      }
+    }
+    {
+      const { ctx, page: p } = await open("owner", "desktop", false);
+      try {
+        await p.goto(`${S}/settings?tab=payments`);
+        await settle(p, 300);
+        await p.getByLabel("Hold results until fees are paid").check();
+        await p.locator(`form:has([name="withholdResults"]) button[type="submit"]`).click();
+        await settle(p);
+        await p.getByLabel("Hold results until fees are paid").scrollIntoViewIfNeeded();
+        await p.screenshot({ path: path.join(NEW, "16-hold-results-setting.png") });
+      } finally {
+        await ctx.close();
+      }
+    }
+    await still("new-features/16-results-held-parent", "parent", "phone", async (p) => {
+      await p.goto("/p");
+      await settle(p, 300);
+      await p.getByRole("link", { name: /See Oluwaseun/ }).click();
+      await p.waitForURL(/\/p\/children\//);
+      await p.goto(`${p.url()}?tab=results`);
+    });
+    await still("new-features/16-results-held-student", "student", "phone", async (p) => {
+      await p.goto("/learn/results");
+    });
+  },
+  "17": async () => {
+    const { ctx, page: p } = await open("owner", "desktop", false);
+    try {
+      await p.goto(`${S}/documents`);
+      await settle(p, 300);
+      await p.getByRole("button", { name: "Print cards" }).click();
+      await p.selectOption("#dp-class", { label: "JSS 1 Gold" });
+      await p.getByRole("button", { name: "Make the cards" }).click();
+      const pdf = p.getByRole("link", { name: "Open the PDF" });
+      await pdf.waitFor({ timeout: 60_000 });
+      await p.screenshot({ path: path.join(NEW, "17-id-cards-made.png") });
+      await savePdf(p, (await pdf.getAttribute("href"))!, "17-student-id-cards");
+      await p.goto(`${S}/documents?tab=issued`);
+      await settle(p, 300);
+      const verify = (await p.locator("tr, li").filter({ hasText: /ID card/i }).locator(`a[href*="/verify/"]`).first().getAttribute("href"))!;
+      await ctx.close();
+      await still("new-features/17-id-card-verified", "owner", "phone", async (q) => {
+        await q.goto(verify);
+      });
+    } finally {
+      await ctx.close().catch(() => {});
+    }
+  },
+  "18": async () => {
+    const { ctx, page: p } = await open("owner", "desktop", false);
+    try {
+      await p.goto(`${S}/payroll`);
+      await settle(p, 300);
+      await p.screenshot({ path: path.join(NEW, "18-payroll.png") });
+      await p.locator(`main a[href*="/payroll/"]`).first().click();
+      await p.waitForURL(/payroll\/[0-9a-f-]{36}/);
+      await settle(p, 300);
+      await p.screenshot({ path: path.join(NEW, "18-payroll-run.png") });
+      await savePdf(p, (await p.locator(`a[href*="/payslips/"]`).first().getAttribute("href"))!, "18-payslip");
+    } finally {
+      await ctx.close();
+    }
+  },
+  "19": async () => {
+    await still("new-features/19-students-at-risk", "owner", "desktop", async (p) => {
+      await p.goto(`${S}/analytics?tab=students`);
+    });
+  },
+  "20": async () => {
+    await still("new-features/20-bus-route-riders", "transport", "desktop", async (p) => {
+      await p.goto(`${S}/transport`);
+      await settle(p, 300);
+      await p.locator(`a[href*="tab=riders&route="]`).first().click();
+      await p.waitForURL(/route=/);
+    });
+  },
+  "21": async () => {
+    const photo = await testPaper();
+    await still("new-features/21-kola-questions-from-photo", "maths", "desktop", async (p) => {
+      await p.goto(`${S}/cbt?tab=bank`);
+      await settle(p, 300);
+      await p.getByRole("button", { name: "Paste questions" }).click();
+      await p.locator(`input[aria-label="Photo of questions"]`).setInputFiles(photo);
+      await p.getByText(/AI copied/).first().waitFor({ timeout: 120_000 });
+      console.log((await p.locator("textarea").first().inputValue()).replace(/\n+/g, " | "));
+    });
+    copyFileSync(photo, path.join(NEW, "21-the-test-paper-photo.jpg"));
+  },
+  "22": async () => {
+    const csv = path.resolve(TMP, "our-pupils.csv");
+    writeFileSync(
+      csv,
+      ["Pupil's full name,Boy or girl,Arm,Born on,Guardian,Guardian's mobile", "Tolu Adebayo,Girl,JSS 1 Gold,04/02/2014,Mrs Kemi Adebayo,0803 555 0101", "Chinedu Eze,Boy,JSS 1 Gold,19/07/2013,Mr Ifeanyi Eze,0805 555 0102", "Halima Bello,Girl,JSS 1 Gold,11/11/2013,Mrs Aisha Bello,0807 555 0103"].join("\n"),
+    );
+    await still("new-features/22-kola-reads-any-spreadsheet", "owner", "desktop", async (p) => {
+      await p.goto(`${S}/students/import`);
+      await settle(p, 300);
+      await p.locator(`input[type="file"]`).setInputFiles(csv);
+      await p.getByRole("button", { name: "Check file" }).click();
+      const matched = p.getByText("AI matched your column headings");
+      await matched.waitFor({ timeout: 120_000 });
+      await matched.scrollIntoViewIfNeeded();
+    });
+  },
 };
+
+/** A phone photo of a printed class test, drawn here so Kola has something to read (no real paper or pupils). */
+async function testPaper() {
+  const file = path.resolve(TMP, "test-paper.jpg");
+  const ctx = await browser.newContext({ viewport: { width: 900, height: 1150 }, deviceScaleFactor: 1.5 });
+  const p = await ctx.newPage();
+  // The teacher's marked copy: the right option is ticked in red, so Kola copies the answers too.
+  const qs = [
+    ["What is 3/4 of 120?", ["80", "90", "100", "60"], 1],
+    ["Simplify 18/24 to its lowest terms.", ["3/4", "2/3", "9/12", "6/8"], 0],
+    ["Which of these is a prime number?", ["21", "27", "29", "33"], 2],
+    ["Round 4.567 to two decimal places.", ["4.56", "4.57", "4.60", "4.5"], 1],
+    ["What is the LCM of 4 and 6?", ["10", "12", "24", "2"], 1],
+  ] as const;
+  await p.setContent(`<body style="margin:0;background:#cfc8bb;display:grid;place-items:center;height:100vh">
+    <div style="width:760px;background:#fbfaf6;padding:44px 52px;font:19px/1.55 'Times New Roman',serif;color:#222;transform:rotate(-1.2deg);box-shadow:0 8px 30px #0004">
+      <div style="text-align:center;font-weight:bold;font-size:24px">ADALIN COLLEGE, LAGOS</div>
+      <div style="text-align:center;margin-bottom:6px">First Term Class Test: Mathematics, JSS 1</div>
+      <div style="display:flex;justify-content:space-between;border-bottom:1px solid #444;padding-bottom:8px;margin-bottom:14px"><span>Name: ______________________</span><span>Time: 20 minutes</span></div>
+      <div style="font-style:italic;margin-bottom:10px">Marking guide: correct options circled.</div>
+      ${qs.map(([q, o, a], i) => `<div style="margin:12px 0"><b>${i + 1}.</b> ${q}<div style="display:flex;gap:42px;margin:4px 0 0 26px">${o.map((x, j) => (j === a ? `<span style="border:2.5px solid #c0262d;border-radius:50%;padding:0 8px;margin:-3px -11px">(${"abcd"[j]}) ${x} <b style="color:#c0262d">&#10003;</b></span>` : `<span>(${"abcd"[j]}) ${x}</span>`)).join("")}</div></div>`).join("")}
+    </div></body>`);
+  await p.screenshot({ path: file, type: "jpeg", quality: 85 });
+  await ctx.close();
+  return file;
+}
+
+/** Saves a PDF the app makes, plus a PNG of its first page for quick viewing. */
+async function savePdf(p: Page, href: string, name: string) {
+  const r = await p.request.get(href);
+  if (!r.ok()) throw new Error(`${name}: PDF answered ${r.status()}`);
+  const pdf = path.join(NEW, `${name}.pdf`);
+  writeFileSync(pdf, await r.body());
+  spawnSync("qlmanage", ["-t", "-s", "2000", "-o", NEW, pdf], { stdio: "ignore" });
+  if (existsSync(`${pdf}.png`)) {
+    copyFileSync(`${pdf}.png`, path.join(NEW, `${name}.png`));
+    rmSync(`${pdf}.png`);
+  }
+}
 
 const only = process.argv.slice(2);
 const failed: string[] = [];
